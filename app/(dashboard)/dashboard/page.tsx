@@ -5,8 +5,18 @@ import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 import StatsGrid from "@/components/dashboard/StatsGrid";
 import RecentOrders from "@/components/dashboard/RecentOrders";
 
+interface StatsData {
+  totalMes: number;
+  enReparacion: number;
+  entregadas: number;
+  ingresosMes: number;
+  variacionIngresos?: string | null;
+  recibidas: number;
+  listas: number;
+}
+
 interface DashboardStats {
-  stats: Record<string, number>;
+  stats: StatsData;
   estadosDistribucion: Record<string, number>;
   ordenesRecientes: unknown[];
 }

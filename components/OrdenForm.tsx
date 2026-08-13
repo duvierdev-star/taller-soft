@@ -453,7 +453,7 @@ export default function OrdenForm({
                       {clientesFiltrados.length > 0 ? (
                         clientesFiltrados.map((c) => (
                           <button
-                            key={c._id}
+                            key={c._id?.toString()}
                             type="button"
                             onMouseDown={() => handleSelectCliente(c)}
                             className="w-full text-left px-4 py-2.5 hover:bg-slate-50 transition-colors border-b border-slate-50 last:border-b-0"
