@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import Movimiento from "@/lib/models/Movimiento";
 
+export const dynamic = "force-dynamic";
+
 // ─── GET /api/caja/stats ──────────────────────────────────────────────────────
 export async function GET() {
   try {

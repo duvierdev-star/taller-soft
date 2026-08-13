@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import Orden from "@/lib/models/Orden";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
     await connectToDatabase();
@@ -74,8 +76,15 @@ export async function GET() {
       ],
       ordenesRecientes,
     });
-  } catch (error) {
-    console.error("Error al obtener estadísticas:", error);
-    return NextResponse.json({ error: "Error interno" }, { status: 500 });
+  } catch (error: any) {
+    console.error("Error al obtener estadísticas del dashboard:", error);
+    return NextResponse.json(
+      {
+        error: "Error interno al conectar con la base de datos",
+        details: error?.message || "Detalles no disponibles",
+      },
+      { status: 500 }
+    );
   }
 }
+

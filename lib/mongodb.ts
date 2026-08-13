@@ -1,9 +1,11 @@
 import mongoose from 'mongoose';
 
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://duvierdev_db_user:LuxMRk85StCALqWc@cluster0.htqkpdn.mongodb.net/?appName=Cluster0';
+const MONGODB_URI =
+  process.env.MONGODB_URI ||
+  'mongodb+srv://duvierdev_db_user:LuxMRk85StCALqWc@cluster0.htqkpdn.mongodb.net/tallersoft?retryWrites=true&w=majority';
 
 if (!MONGODB_URI) {
-  throw new Error('Please define the MONGODB_URI environment variable inside .env.local');
+  throw new Error('Please define the MONGODB_URI environment variable inside .env.local or Vercel Settings');
 }
 
 interface MongooseCache {
@@ -13,27 +15,40 @@ interface MongooseCache {
 
 declare global {
   // eslint-disable-next-line no-var
-  var mongoCache: MongooseCache | undefined;
+  var mongooseCache: MongooseCache | undefined;
 }
 
-let cached = globalThis.mongoCache;
+let cached = globalThis.mongooseCache;
 
 if (!cached) {
-  cached = globalThis.mongoCache = { conn: null, promise: null };
+  cached = globalThis.mongooseCache = { conn: null, promise: null };
 }
 
 export async function connectToDatabase() {
-  if (cached!.conn) {
+  if (cached!.conn && mongoose.connection.readyState === 1) {
     return cached!.conn;
   }
+
   if (!cached!.promise) {
     const opts = {
       bufferCommands: false,
-    } as mongoose.ConnectOptions;
-    cached!.promise = mongoose.connect(MONGODB_URI, opts).then((mongoose) => {
-      return mongoose;
+      maxPoolSize: 10,
+      serverSelectionTimeoutMS: 8000,
+    };
+
+    cached!.promise = mongoose.connect(MONGODB_URI, opts).then((m) => {
+      return m;
     });
   }
-  cached!.conn = await cached!.promise;
+
+  try {
+    cached!.conn = await cached!.promise;
+  } catch (e) {
+    cached!.promise = null;
+    cached!.conn = null;
+    throw e;
+  }
+
   return cached!.conn;
 }
+
