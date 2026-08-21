@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import {
   Calendar,
@@ -16,9 +16,26 @@ import {
   Search,
   X,
   UserCheck,
+  DollarSign,
+  Plus,
+  Trash2,
+  Boxes,
+  Layers,
+  Coins,
+  Calculator,
 } from "lucide-react";
 import type { ICliente } from "@/lib/models/Cliente";
 import PatternLock from "./PatternLock";
+
+export interface CotizacionItem {
+  id: string;
+  descripcion: string;
+  cantidad: number;
+  precioUnitario: number;
+  subtotal: number;
+  tipo: "repuesto" | "servicio" | "producto" | "otro";
+  productoId?: string;
+}
 
 export interface OrdenFormData {
   clienteNombre: string;
@@ -173,6 +190,104 @@ export default function OrdenForm({
   const [clienteSeleccionado, setClienteSeleccionado] =
     useState<ICliente | null>(null);
 
+  // ── Estados de Cotización ────────────────────────────────────────────────
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [productosInventario, setProductosInventario] = useState<any[]>([]);
+  const [selectedProductoId, setSelectedProductoId] = useState<string>("");
+  const [items, setItems] = useState<CotizacionItem[]>([
+    {
+      id: "item-default",
+      descripcion: "Diagnóstico y mano de obra",
+      cantidad: 1,
+      precioUnitario: 0,
+      subtotal: 0,
+      tipo: "servicio",
+    },
+  ]);
+  const [abono, setAbono] = useState<number>(0);
+  const [descuento, setDescuento] = useState<number>(0);
+  const [formaPagoLocal, setFormaPagoLocal] = useState<string>("efectivo");
+
+  useEffect(() => {
+    fetch("/api/productos?limit=100&estado=disponible")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.productos) setProductosInventario(data.productos);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleAddItem = (tipo: CotizacionItem["tipo"] = "repuesto") => {
+    setItems((prev) => [
+      ...prev,
+      {
+        id: "item-" + Date.now(),
+        descripcion: tipo === "servicio" ? "Mano de obra / Reparación" : "Nuevo repuesto",
+        cantidad: 1,
+        precioUnitario: 0,
+        subtotal: 0,
+        tipo,
+      },
+    ]);
+  };
+
+  const handleAddFromInventario = () => {
+    if (!selectedProductoId) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const prod = productosInventario.find((p: any) => p._id === selectedProductoId);
+    if (!prod) return;
+    setItems((prev) => [
+      ...prev,
+      {
+        id: "item-" + Date.now(),
+        descripcion: [prod.nombre, prod.marca, prod.modelo].filter(Boolean).join(" ").trim(),
+        cantidad: 1,
+        precioUnitario: prod.precioVenta ?? 0,
+        subtotal: prod.precioVenta ?? 0,
+        tipo: prod.categoria === "repuestos" ? "repuesto" : "producto",
+        productoId: prod._id,
+      },
+    ]);
+    setSelectedProductoId("");
+  };
+
+  const handleRemoveItem = (id: string) => {
+    setItems((prev) => prev.filter((it) => it.id !== id));
+  };
+
+  const handleItemChange = (
+    id: string,
+    field: keyof CotizacionItem,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    value: any
+  ) => {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== id) return it;
+        const updated = { ...it, [field]: value };
+        if (field === "cantidad" || field === "precioUnitario") {
+          const qty = field === "cantidad" ? Number(value) : Number(it.cantidad);
+          const price = field === "precioUnitario" ? Number(value) : Number(it.precioUnitario);
+          updated.subtotal = Math.max(0, qty * price);
+        }
+        return updated;
+      })
+    );
+  };
+
+  const subtotalItems = useMemo(
+    () => items.reduce((acc, it) => acc + (Number(it.subtotal) || 0), 0),
+    [items]
+  );
+  const totalCotizacion = useMemo(
+    () => Math.max(0, subtotalItems - (Number(descuento) || 0)),
+    [subtotalItems, descuento]
+  );
+  const saldoPendiente = useMemo(
+    () => Math.max(0, totalCotizacion - (Number(abono) || 0)),
+    [totalCotizacion, abono]
+  );
+
   const {
     register,
     handleSubmit,
@@ -314,11 +429,24 @@ export default function OrdenForm({
         pin: pinVal,
         contrasena: contrasenaVal,
       },
+      items: items
+        .filter((it) => it.descripcion.trim().length > 0)
+        .map((it) => ({
+          descripcion: it.descripcion.trim(),
+          cantidad: Number(it.cantidad) || 1,
+          precioUnitario: Number(it.precioUnitario) || 0,
+          subtotal: Number(it.subtotal) || (Number(it.cantidad) || 1) * (Number(it.precioUnitario) || 0),
+          tipo: it.tipo || "repuesto",
+          productoId: it.productoId,
+        })),
+      formaPago: formaPagoLocal,
       financiero: {
-        cotizacion: 0,
-        abonado: 0,
-        totalServicio: 0,
-        saldoPendiente: 0,
+        cotizacion: subtotalItems,
+        abonado: Number(abono) || 0,
+        recargoPorcentaje: 0,
+        recargoMonto: 0,
+        totalServicio: totalCotizacion,
+        saldoPendiente,
       },
     };
 
@@ -1054,6 +1182,243 @@ export default function OrdenForm({
             </p>
           </section>
         </div>
+
+
+          <hr className="border-slate-100" />
+
+          {/* COTIZACIÓN DE ARREGLO Y PRODUCTOS / REPUESTOS */}
+          <section className="space-y-4">
+            <SectionHeader
+              icon={<DollarSign className="w-5 h-5 text-emerald-600" />}
+              title="Cotización del Arreglo / Repuestos y Mano de Obra"
+            />
+
+            {/* Barra de herramientas para añadir ítems */}
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
+              {/* Añadir desde Inventario */}
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[280px]">
+                <Boxes className="w-4 h-4 text-slate-500" />
+                <select
+                  value={selectedProductoId}
+                  onChange={(e) => setSelectedProductoId(e.target.value)}
+                  className="flex-1 min-w-[200px] h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 outline-none focus:ring-2 focus:ring-blue-500/30"
+                >
+                  <option value="">-- Seleccionar repuesto/producto del Inventario --</option>
+                  {productosInventario.map((prod) => (
+                    <option key={prod._id} value={prod._id}>
+                      {prod.nombre} {prod.marca ? "- " + prod.marca : ""} (Stock: {prod.stock}) - $
+                      {new Intl.NumberFormat("es-CO").format(prod.precioVenta)}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={handleAddFromInventario}
+                  disabled={!selectedProductoId}
+                  className="h-9 px-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Agregar de Inventario
+                </button>
+              </div>
+
+              {/* Botones de acción manual */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleAddItem("repuesto")}
+                  className="h-9 px-3 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> + Repuesto Manual
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddItem("servicio")}
+                  className="h-9 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold rounded-lg flex items-center gap-1.5 border border-indigo-200 transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> + Mano de Obra
+                </button>
+              </div>
+            </div>
+
+            {/* Tabla de ítems cotizados */}
+            {items.length === 0 ? (
+              <div className="text-center p-8 bg-slate-50 rounded-xl border border-dashed border-slate-300 text-slate-400 text-xs">
+                No has agregado ítems a la cotización. Usa los botones superiores para agregar repuestos o mano de obra.
+              </div>
+            ) : (
+              <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-xs">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 uppercase font-semibold border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-3">Concepto / Repuesto / Servicio</th>
+                      <th className="px-3 py-3 w-32">Tipo</th>
+                      <th className="px-3 py-3 w-20 text-center">Cant.</th>
+                      <th className="px-3 py-3 w-32 text-right">Precio Unitario ($)</th>
+                      <th className="px-4 py-3 w-32 text-right">Subtotal ($)</th>
+                      <th className="px-2 py-3 w-10 text-center"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {items.map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-50/50">
+                        <td className="px-4 py-2.5">
+                          <input
+                            type="text"
+                            value={item.descripcion}
+                            onChange={(e) => handleItemChange(item.id, "descripcion", e.target.value)}
+                            placeholder="Ej. Cambio de pantalla, Pin de carga, Batería..."
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium text-slate-800"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <select
+                            value={item.tipo}
+                            onChange={(e) =>
+                              handleUpdateItem(item.id, "tipo", e.target.value as any)
+                            }
+                            className="w-full px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 text-slate-700 capitalize"
+                          >
+                            <option value="repuesto">Repuesto</option>
+                            <option value="servicio">Mano de Obra</option>
+                            <option value="producto">Producto</option>
+                            <option value="otro">Otro</option>
+                          </select>
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          <input
+                            type="number"
+                            min="1"
+                            value={item.cantidad}
+                            onChange={(e) =>
+                              handleUpdateItem(item.id, "cantidad", Math.max(1, parseInt(e.target.value) || 1))
+                            }
+                            className="w-14 px-1.5 py-1.5 text-xs text-center bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 font-semibold text-slate-800"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <input
+                            type="number"
+                            min="0"
+                            step="1000"
+                            value={item.precioUnitario}
+                            onChange={(e) =>
+                              handleUpdateItem(item.id, "precioUnitario", Math.max(0, parseFloat(e.target.value) || 0))
+                            }
+                            className="w-28 px-2 py-1.5 text-xs text-right bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium text-slate-800"
+                          />
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-bold text-slate-800">
+                          {new Intl.NumberFormat("es-CO", {
+                            style: "currency",
+                            currency: "COP",
+                            maximumFractionDigits: 0,
+                          }).format(item.subtotal)}
+                        </td>
+                        <td className="px-2 py-2.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveItem(item.id)}
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                            title="Eliminar fila"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Resumen Financiero y Abono */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-900 text-white p-5 rounded-2xl shadow-sm">
+              <div className="space-y-3 text-xs">
+                <h4 className="font-bold text-slate-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                  <Calculator className="w-4 h-4 text-blue-400" /> Totales de la Cotización
+                </h4>
+
+                <div className="flex justify-between py-1 border-b border-slate-800">
+                  <span className="text-slate-400">Subtotal Ítems:</span>
+                  <span className="font-semibold text-slate-200">
+                    {new Intl.NumberFormat("es-CO", {
+                      style: "currency",
+                      currency: "COP",
+                      maximumFractionDigits: 0,
+                    }).format(subtotalCotizacion)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between py-1 border-b border-slate-800">
+                  <span className="text-slate-400">Descuento ($):</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1000"
+                    value={descuento}
+                    onChange={(e) => setDescuento(Math.max(0, parseFloat(e.target.value) || 0))}
+                    className="w-28 px-2 py-1 text-right text-xs bg-slate-800 border border-slate-700 rounded-lg text-white font-semibold outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div className="flex justify-between py-1 pt-2 text-sm font-bold">
+                  <span className="text-slate-200">Total Cotización:</span>
+                  <span className="text-emerald-400 text-base">
+                    {new Intl.NumberFormat("es-CO", {
+                      style: "currency",
+                      currency: "COP",
+                      maximumFractionDigits: 0,
+                    }).format(totalCotizacion)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-3 text-xs md:border-l md:border-slate-800 md:pl-5">
+                <h4 className="font-bold text-slate-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                  <Coins className="w-4 h-4 text-emerald-400" /> Abono y Saldo Inicial
+                </h4>
+
+                <div className="flex items-center justify-between py-1 border-b border-slate-800">
+                  <span className="text-slate-400">Abono Inicial Recibido ($):</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1000"
+                    value={abono}
+                    onChange={(e) => setAbono(Math.max(0, parseFloat(e.target.value) || 0))}
+                    className="w-28 px-2 py-1 text-right text-xs bg-slate-800 border border-slate-700 rounded-lg text-emerald-400 font-bold outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between py-1 border-b border-slate-800">
+                  <span className="text-slate-400">Forma de Pago:</span>
+                  <select
+                    value={formaPago}
+                    onChange={(e) => setFormaPago(e.target.value)}
+                    className="px-2.5 py-1 text-xs bg-slate-800 border border-slate-700 rounded-lg text-white font-medium outline-none focus:border-blue-500 capitalize"
+                  >
+                    <option value="efectivo">Efectivo</option>
+                    <option value="transferencia">Transferencia</option>
+                    <option value="tarjeta">Tarjeta</option>
+                    <option value="credito">Crédito</option>
+                    <option value="otro">Otro</option>
+                  </select>
+                </div>
+
+                <div className="flex justify-between py-1 pt-2 text-sm font-bold">
+                  <span className="text-slate-200">Saldo Pendiente:</span>
+                  <span className={saldoPendiente === 0 ? "text-emerald-400 font-black text-base" : "text-blue-400 font-black text-base"}>
+                    {new Intl.NumberFormat("es-CO", {
+                      style: "currency",
+                      currency: "COP",
+                      maximumFractionDigits: 0,
+                    }).format(saldoPendiente)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
 
         {/* Guardar Orden */}
         <div className="px-6 sm:px-8 pb-8">

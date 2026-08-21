@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import OrdenForm from "@/components/OrdenForm";
+import OrderPrintModal from "@/components/ordenes/OrderPrintModal";
 import type { ICliente } from "@/lib/models/Cliente";
+import type { IOrdenPrintData } from "@/lib/services/notificationService";
 
 export default function NuevaOrdenPage() {
   const router = useRouter();
@@ -11,6 +13,9 @@ export default function NuevaOrdenPage() {
   const [nextNumeroOrden, setNextNumeroOrden] = useState<number>(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [createdOrder, setCreatedOrder] = useState<IOrdenPrintData | null>(null);
+  const [showPrintModal, setShowPrintModal] = useState(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -50,12 +55,18 @@ export default function NuevaOrdenPage() {
         throw new Error(err.error || "Error al guardar la orden");
       }
 
-      alert("¡Orden registrada con éxito!");
-      router.push("/dashboard");
+      const ordenData = await res.json();
+      setCreatedOrder(ordenData);
+      setShowPrintModal(true);
     } catch (e) {
       console.error(e);
       alert(e instanceof Error ? e.message : "Error al guardar la orden");
     }
+  };
+
+  const handleModalClose = () => {
+    setShowPrintModal(false);
+    router.push("/ordenes");
   };
 
   if (loading) {
@@ -77,10 +88,22 @@ export default function NuevaOrdenPage() {
   }
 
   return (
-    <OrdenForm
-      onSubmit={handleCreate}
-      clientes={clientes}
-      numeroOrdenSugerido={nextNumeroOrden}
-    />
+    <>
+      <OrdenForm
+        onSubmit={handleCreate}
+        clientes={clientes}
+        numeroOrdenSugerido={nextNumeroOrden}
+      />
+
+      {createdOrder && (
+        <OrderPrintModal
+          orden={createdOrder}
+          isOpen={showPrintModal}
+          onClose={handleModalClose}
+          isNewOrder={true}
+        />
+      )}
+    </>
   );
 }
+

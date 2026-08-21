@@ -17,6 +17,15 @@ export type TipoDocumento =
   | "otro";
 export type TipoSeguridad = "ninguno" | "patron" | "pin" | "contrasena";
 
+export interface IOrdenItem {
+  descripcion: string;
+  cantidad: number;
+  precioUnitario: number;
+  subtotal: number;
+  tipo?: "repuesto" | "servicio" | "producto" | "otro";
+  productoId?: string;
+}
+
 export interface IOrden extends Document {
   // Número de orden
   numeroOrden: number;
@@ -53,6 +62,9 @@ export interface IOrden extends Document {
   reparacionTrabajo?: string;
   servicioRapido?: string;
 
+  // Repuestos y servicios cotizados
+  items?: IOrdenItem[];
+
   // Seguridad del dispositivo
   seguridad: {
     tipo: TipoSeguridad;
@@ -77,6 +89,7 @@ export interface IOrden extends Document {
   createdAt: Date;
   updatedAt: Date;
 }
+
 
 // ─── Schema ────────────────────────────────────────────────────────────────
 
@@ -144,6 +157,18 @@ const OrdenSchema = new Schema<IOrden>(
     reparacionTrabajo: { type: String, trim: true },
     servicioRapido: { type: String, trim: true },
 
+    // Repuestos y servicios cotizados
+    items: [
+      {
+        descripcion: { type: String, required: true },
+        cantidad: { type: Number, default: 1, min: 1 },
+        precioUnitario: { type: Number, default: 0, min: 0 },
+        subtotal: { type: Number, default: 0, min: 0 },
+        tipo: { type: String, default: "repuesto" },
+        productoId: { type: Schema.Types.ObjectId, ref: "Producto" },
+      },
+    ],
+
     // Seguridad
     seguridad: {
       tipo: {
@@ -165,6 +190,7 @@ const OrdenSchema = new Schema<IOrden>(
       totalServicio: { type: Number, default: 0 },
       saldoPendiente: { type: Number, default: 0 },
     },
+
 
     tecnico: { type: String, trim: true },
     sucursal: { type: String, trim: true },
